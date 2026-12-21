@@ -10,6 +10,18 @@
 
 ## 源里有什么
 
+### 键盘工具栏 1.1.0 — 键盘底部快捷按钮
+
+`com.ajun.keyboardtools` · iOS 15+ · RootHide（Dopamine roothide）· arm64 + arm64e
+
+键盘弹出时在键盘底部中央、地球和麦克风图标之间显示「全选 / 复制 / 粘贴 / 换行」四个小按钮，不遮挡输入框，也不覆盖应用自带的键盘工具条。
+
+- 系统设置 → 键盘工具栏 可调整：总开关、各按钮显示/隐藏、按钮高度（24–48）、文字大小（12–20）、底部边距（16–48）、触感反馈
+- 修改设置后立即生效，无需注销
+- 源码在 [`tweaks/KeyboardTools/`](tweaks/KeyboardTools/)，本地 RootHide Theos 构建后手动发布到 `debs/`
+
+---
+
 ### TimeSeconds 2.1.2 — 状态栏时间显示秒数
 
 `com.ajun.timeseconds` · iOS 16+ · RootHide / rootless · arm64 + arm64e

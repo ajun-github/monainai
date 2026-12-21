@@ -17,6 +17,23 @@ SHA1: c36cda61feb3b2df58164d08680e4167438b1a0b
 SHA256: 0d9fe50d54557a6f2fada317cd6e649e6b415366a68f77d1f88f4aad329223d4
 Description: Combined battery, Wi-Fi and dual-line cellular status icon.电量、wi-Fi与蜂窝信号一体化，提供星环和胶囊两种状态栏样式。效果看截图，还是非常的不错的，搬运工源永久免费更新！
 
+Package: com.ajun.keyboardtools
+Name: 键盘工具栏
+Version: 1.1.0
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader (>= 2.2.3)
+Maintainer: 妹妹白勺仍子
+Author: 妹妹白勺仍子
+Tag: purpose::extension
+Installed-Size: 424
+Filename: debs/com.ajun.keyboardtools_1.1.0_iphoneos-arm64e.deb
+Size: 58254
+MD5sum: 3a580a55706c37c928f17a0ff3842d26
+SHA1: 5138dcd12f6210e7448caf1cd1895807ec9515a4
+SHA256: ee1c0e2b8a8fa6f7f21ab1eed4369a356a472ca28cfb23016ddb7beddf89732c
+Description: 键盘弹出时在键盘底部中央显示 全选、复制、粘贴、换行 快捷按钮，可在设置中调整。
+
 Package: com.ajun.timeseconds
 Name: TimeSeconds
 Version: 2.1.0

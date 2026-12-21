@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tweaks/**'
+      - 'tweaks/TimeSeconds/**'
       - '.github/workflows/build-tweak.yml'
   workflow_dispatch:
 
