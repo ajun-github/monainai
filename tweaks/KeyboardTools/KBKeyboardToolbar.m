@@ -37,6 +37,7 @@ static const CGFloat KBButtonSpacing = 5.0;
 @property (nonatomic, strong) KBKeyboardToolbar *toolbar;
 @property (nonatomic, assign) CGRect keyboardFrame;
 @property (nonatomic, assign) BOOL keyboardVisible;
+@property (nonatomic, assign) BOOL started;
 
 + (instancetype)sharedManager;
 - (void)beginMonitoring;
@@ -488,7 +489,6 @@ static UIWindow *KBFindKeyboardWindow(void)
 - (instancetype)init
 {
     if ((self = [super init])) {
-        _toolbar = [KBKeyboardToolbar sharedToolbar];
         _keyboardFrame = CGRectZero;
     }
     return self;
@@ -496,6 +496,19 @@ static UIWindow *KBFindKeyboardWindow(void)
 
 - (void)beginMonitoring
 {
+    // This tweak is injected into SpringBoard as well (it contains UIApplication).
+    // Never touch SpringBoard's UI hierarchy from here, otherwise a crash at
+    // launch sends the device into safe mode. The toolbar is only needed in apps.
+    NSString *bundleIdentifier = [NSBundle mainBundle].bundleIdentifier;
+    if ([bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
+        [[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) {
+        return;
+    }
+    if (self.started) {
+        return;
+    }
+    self.started = YES;
+
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self
                selector:@selector(handleKeyboardDidShow:)
@@ -587,6 +600,13 @@ static UIWindow *KBFindKeyboardWindow(void)
 
 - (void)showOrUpdateWithKeyboardFrame:(CGRect)keyboardFrame
 {
+    if (![NSThread isMainThread]) {
+        return;
+    }
+    if (![UIApplication sharedApplication]) {
+        return;
+    }
+
     KBPreferences *prefs = [KBPreferences sharedInstance];
     if (!prefs.enabled ||
         !(prefs.showSelectAll || prefs.showCopy || prefs.showPaste || prefs.showNewline)) {
@@ -597,6 +617,12 @@ static UIWindow *KBFindKeyboardWindow(void)
     if (!KBFindCurrentInputResponder()) {
         [self hideOverlay];
         return;
+    }
+
+    // Create the toolbar lazily, only on the main thread after the keyboard is
+    // actually on screen (never from the dylib constructor).
+    if (!self.toolbar) {
+        self.toolbar = [KBKeyboardToolbar sharedToolbar];
     }
 
     [self.toolbar applyPreferences];
@@ -719,7 +745,9 @@ static UIWindow *KBFindKeyboardWindow(void)
 - (void)preferencesDidChange:(NSNotification *)notification
 {
     [self runOnMainThread:^{
-        [self.toolbar reloadPreferences];
+        if (self.toolbar) {
+            [self.toolbar reloadPreferences];
+        }
         if (self.keyboardVisible) {
             [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
         }
@@ -737,7 +765,9 @@ static UIWindow *KBFindKeyboardWindow(void)
 - (void)applicationDidBecomeActive:(NSNotification *)notification
 {
     [self runOnMainThread:^{
-        [self.toolbar reloadPreferences];
+        if (self.toolbar) {
+            [self.toolbar reloadPreferences];
+        }
         if (self.keyboardVisible) {
             [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
         }

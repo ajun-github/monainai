@@ -51,6 +51,23 @@ SHA1: 0ff6273eb4467dc0988a511b326e908b6f8cba6c
 SHA256: 92a6622ee40611fd524906a039fc20acc50f296afecaaae0f38696dbcd9abe86
 Description: 键盘弹出时在键盘底部中央显示 全选、复制、粘贴、换行 快捷按钮，可在设置中调整。
 
+Package: com.ajun.keyboardtools
+Name: 键盘工具栏
+Version: 1.2.1
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader (>= 2.2.3)
+Maintainer: 妹妹白勺仍子
+Author: 妹妹白勺仍子
+Tag: purpose::extension
+Installed-Size: 428
+Filename: debs/com.ajun.keyboardtools_1.2.1_iphoneos-arm64e.deb
+Size: 59172
+MD5sum: d4d588a39d7e8d8d602478c0c3a9718c
+SHA1: 608144315b0dbaa7a2a0942e6a8b72ba462e4232
+SHA256: 4141fa5311b3989ec50c268c5fb9135d6d546fd9677ce9a4ed6e3e42d251f34a
+Description: 键盘弹出时在键盘底部中央显示 全选、复制、粘贴、换行 快捷按钮，可在设置中调整。
+
 Package: com.ajun.timeseconds
 Name: TimeSeconds
 Version: 2.1.0

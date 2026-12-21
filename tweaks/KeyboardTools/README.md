@@ -12,6 +12,7 @@
 
 - 不占用 `inputAccessoryView`，避免覆盖 Notes 等应用自带的键盘工具条
 - 监听系统键盘弹出/收起/尺寸变化通知，键盘确认弹出后用独立小浮窗把工具条显示在键盘底部中央（浮窗层级高于键盘，且不会抢走键盘焦点）
+- 跳过 SpringBoard 进程并延迟到键盘弹出后才创建/显示界面，避免启动时把 SpringBoard 带崩进安全模式
 - 按钮动作通过当前第一响应文本控件执行：`selectAll:` / `copy:` / `paste:`；换行对 `UITextField` 触发 `textFieldShouldReturn:`，对 `UITextView` 调用 `insertText:@"\n"`
 - 设置通过共享偏好域 `com.ajun.keyboardtools` 读写，修改后通过 Darwin 通知即时刷新
 
@@ -21,7 +22,7 @@
 export THEOS=~/theos-roothide
 cd tweaks/KeyboardTools
 gmake package FINALPACKAGE=1
-# 产物：packages/com.ajun.keyboardtools_1.2.0_iphoneos-arm64e.deb
+# 产物：packages/com.ajun.keyboardtools_1.2.1_iphoneos-arm64e.deb
 ```
 
 把产物复制到仓库根目录的 `debs/`，然后运行 `python3 build_repo.py` 更新索引。
