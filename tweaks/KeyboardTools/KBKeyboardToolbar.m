@@ -7,6 +7,7 @@
 #import "KBPreferences.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <string.h>
 
 typedef NS_ENUM(NSInteger, KBToolbarAction) {
     KBToolbarActionSelectAll = 0,
@@ -25,7 +26,229 @@ static const CGFloat KBButtonSpacing = 5.0;
 @property (nonatomic, assign) CGFloat bottomOffset;
 @property (nonatomic, assign) CGFloat buttonWidth;
 
+- (void)applyPreferences;
+- (CGSize)preferredSize;
+
 @end
+
+@interface KBKeyboardOverlayManager : NSObject
+
+@property (nonatomic, strong) UIWindow *overlayWindow;
+@property (nonatomic, strong) KBKeyboardToolbar *toolbar;
+@property (nonatomic, assign) CGRect keyboardFrame;
+@property (nonatomic, assign) BOOL keyboardVisible;
+
++ (instancetype)sharedManager;
+- (void)beginMonitoring;
+
+@end
+
+#pragma mark - Input Responder Helpers
+
+static UIView *KBFindFirstTextResponderInView(UIView *view)
+{
+    if (!view) {
+        return nil;
+    }
+    if (view.isFirstResponder) {
+        if ([view isKindOfClass:[UITextField class]] ||
+            [view isKindOfClass:[UITextView class]] ||
+            [view respondsToSelector:@selector(insertText:)] ||
+            [view respondsToSelector:@selector(selectAll:)]) {
+            return view;
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        UIView *found = KBFindFirstTextResponderInView(subview);
+        if (found) {
+            return found;
+        }
+    }
+    return nil;
+}
+
+static UIResponder *KBFindCurrentInputResponder(void)
+{
+    // UIKeyboardImpl keeps the current text input responder as its delegate.
+    Class implClass = NSClassFromString(@"UIKeyboardImpl");
+    if (implClass) {
+        SEL sharedSelector = sel_registerName("sharedInstance");
+        if ([implClass respondsToSelector:sharedSelector]) {
+            id impl = ((id (*)(id, SEL))objc_msgSend)(implClass, sharedSelector);
+            if (impl) {
+                @try {
+                    id delegate = [impl valueForKey:@"delegate"];
+                    if ([delegate isKindOfClass:[UIResponder class]] &&
+                        ([delegate isKindOfClass:[UITextField class]] ||
+                         [delegate isKindOfClass:[UITextView class]] ||
+                         [delegate respondsToSelector:@selector(insertText:)] ||
+                         [delegate respondsToSelector:@selector(selectAll:)])) {
+                        return delegate;
+                    }
+                } @catch (__unused NSException *exception) {
+                }
+            }
+        }
+    }
+
+    // Fallback: search every window for the first responder.
+    UIApplication *app = [UIApplication sharedApplication];
+    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (![windows containsObject:window]) {
+                [windows addObject:window];
+            }
+        }
+    }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    for (UIWindow *window in app.windows) {
+        if (![windows containsObject:window]) {
+            [windows addObject:window];
+        }
+    }
+#pragma clang diagnostic pop
+
+    for (UIWindow *window in windows) {
+        UIView *found = KBFindFirstTextResponderInView(window);
+        if (found) {
+            return found;
+        }
+    }
+
+    return nil;
+}
+
+static UIWindowScene *KBFindActiveWindowScene(void)
+{
+    UIApplication *app = [UIApplication sharedApplication];
+    UIWindowScene *fallback = nil;
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+        if (scene.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)scene;
+        }
+        if (scene.activationState != UISceneActivationStateBackground && !fallback) {
+            fallback = (UIWindowScene *)scene;
+        }
+    }
+    return fallback;
+}
+
+static UIView *KBFindViewOfClass(UIView *view, Class targetClass)
+{
+    if (!view || !targetClass) {
+        return nil;
+    }
+    if ([view isKindOfClass:targetClass]) {
+        return view;
+    }
+    for (UIView *subview in view.subviews) {
+        UIView *found = KBFindViewOfClass(subview, targetClass);
+        if (found) {
+            return found;
+        }
+    }
+    return nil;
+}
+
+static UIWindow *KBFindKeyboardWindow(void)
+{
+    UIApplication *app = [UIApplication sharedApplication];
+    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (![windows containsObject:window]) {
+                [windows addObject:window];
+            }
+        }
+    }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    for (UIWindow *window in app.windows) {
+        if (![windows containsObject:window]) {
+            [windows addObject:window];
+        }
+    }
+#pragma clang diagnostic pop
+
+    Class keyboardClass = NSClassFromString(@"UIKeyboard");
+    Class dockClass = NSClassFromString(@"UIKeyboardDockView");
+    UIWindow *candidate = nil;
+
+    for (UIWindow *window in windows) {
+        if (window.windowLevel > UIWindowLevelAlert) {
+            continue;
+        }
+        if (KBFindViewOfClass(window, keyboardClass) || KBFindViewOfClass(window, dockClass)) {
+            return window;
+        }
+        NSString *className = NSStringFromClass(window.class);
+        if ([className rangeOfString:@"Keyboard" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [className rangeOfString:@"TextEffects"].location != NSNotFound) {
+            candidate = window;
+        }
+    }
+
+    if (candidate) {
+        return candidate;
+    }
+
+    Class implClass = NSClassFromString(@"UIKeyboardImpl");
+    if (implClass) {
+        SEL sharedSelector = sel_registerName("sharedInstance");
+        if ([implClass respondsToSelector:sharedSelector]) {
+            id impl = ((id (*)(id, SEL))objc_msgSend)(implClass, sharedSelector);
+            if (impl) {
+                UIView *keyboardView = nil;
+                @try {
+                    id value = [impl valueForKey:@"keyboard"];
+                    if ([value isKindOfClass:[UIView class]]) {
+                        keyboardView = value;
+                    }
+                } @catch (__unused NSException *exception) {
+                }
+                if (!keyboardView) {
+                    unsigned int ivarCount = 0;
+                    Ivar *ivars = class_copyIvarList(implClass, &ivarCount);
+                    for (unsigned int i = 0; i < ivarCount; i++) {
+                        const char *type = ivar_getTypeEncoding(ivars[i]);
+                        if (type && strstr(type, "UIKeyboard")) {
+                            id value = object_getIvar(impl, ivars[i]);
+                            if ([value isKindOfClass:[UIView class]]) {
+                                keyboardView = value;
+                                break;
+                            }
+                        }
+                    }
+                    if (ivars) {
+                        free(ivars);
+                    }
+                }
+                if (keyboardView.window) {
+                    return keyboardView.window;
+                }
+            }
+        }
+    }
+
+    return nil;
+}
+
+#pragma mark - Toolbar
 
 @implementation KBKeyboardToolbar
 
@@ -43,7 +266,7 @@ static const CGFloat KBButtonSpacing = 5.0;
 {
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = [UIColor clearColor];
-        self.hidden = YES;
+        self.hidden = NO;
         self.toolbarHeight = 32.0;
         self.bottomOffset = 28.0;
         self.buttonWidth = 46.0;
@@ -63,42 +286,14 @@ static const CGFloat KBButtonSpacing = 5.0;
             [_stackView.topAnchor constraintEqualToAnchor:self.topAnchor],
             [_stackView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         ]];
-
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(preferencesDidChange:)
-                                                     name:KBPreferencesChangedNotification
-                                                   object:nil];
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(applicationDidBecomeActive:)
-                                                     name:UIApplicationDidBecomeActiveNotification
-                                                   object:nil];
     }
     return self;
 }
-
-#pragma mark - Preferences / Layout
 
 - (void)reloadPreferences
 {
     [[KBPreferences sharedInstance] reload];
     [self applyPreferences];
-}
-
-- (void)preferencesDidChange:(NSNotification *)notification
-{
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self applyPreferences];
-        if ([self.superview isKindOfClass:[UIWindow class]]) {
-            [self.superview bringSubviewToFront:self];
-        }
-    });
-}
-
-- (void)applicationDidBecomeActive:(NSNotification *)notification
-{
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self reloadPreferences];
-    });
 }
 
 - (void)applyPreferences
@@ -134,10 +329,16 @@ static const CGFloat KBButtonSpacing = 5.0;
         self.layoutSignature = signature;
         [self rebuildButtonsWithPreferences:prefs fontSize:font];
     }
+}
 
-    if ([self.superview isKindOfClass:[UIWindow class]]) {
-        [self updateFrameInWindow:(UIWindow *)self.superview];
+- (CGSize)preferredSize
+{
+    NSInteger count = (NSInteger)self.stackView.arrangedSubviews.count;
+    if (count <= 0) {
+        return CGSizeZero;
     }
+    CGFloat width = count * self.buttonWidth + (count - 1) * KBButtonSpacing;
+    return CGSizeMake(width, self.toolbarHeight);
 }
 
 - (void)rebuildButtonsWithPreferences:(KBPreferences *)prefs fontSize:(CGFloat)fontSize
@@ -168,9 +369,9 @@ static const CGFloat KBButtonSpacing = 5.0;
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traitCollection) {
         if (traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithWhite:0.30 alpha:0.92];
+            return [UIColor colorWithWhite:0.30 alpha:0.95];
         }
-        return [UIColor colorWithWhite:1.0 alpha:0.88];
+        return [UIColor colorWithWhite:1.0 alpha:0.92];
     }];
     button.layer.cornerRadius = 7.0;
     button.layer.cornerCurve = kCACornerCurveContinuous;
@@ -187,352 +388,7 @@ static const CGFloat KBButtonSpacing = 5.0;
     [self.stackView addArrangedSubview:button];
 }
 
-- (void)updateFrameInWindow:(UIWindow *)window
-{
-    NSInteger count = (NSInteger)self.stackView.arrangedSubviews.count;
-    if (count <= 0) {
-        self.hidden = YES;
-        return;
-    }
-
-    CGFloat width = count * self.buttonWidth + (count - 1) * KBButtonSpacing;
-    CGFloat height = self.toolbarHeight;
-    CGFloat x = (window.bounds.size.width - width) / 2.0;
-    CGFloat y = window.bounds.size.height - self.bottomOffset - height;
-    self.frame = CGRectIntegral(CGRectMake(x, y, width, height));
-}
-
-#pragma mark - Attach / Detach
-
-- (void)attachToKeyboardWindow:(UIWindow *)window
-{
-    if (!window) {
-        return;
-    }
-
-    if (self.superview != window) {
-        [self removeFromSuperview];
-        [window addSubview:self];
-    } else {
-        [window bringSubviewToFront:self];
-    }
-
-    self.hidden = NO;
-    [self applyPreferences];
-    [self updateFrameInWindow:window];
-}
-
-- (void)detachFromKeyboardWindow
-{
-    [self removeFromSuperview];
-    self.hidden = YES;
-}
-
-#pragma mark - Keyboard Monitoring
-
-+ (void)startMonitoring
-{
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-        [center addObserver:self
-                   selector:@selector(handleKeyboardWillShow:)
-                       name:UIKeyboardWillShowNotification
-                     object:nil];
-        [center addObserver:self
-                   selector:@selector(handleKeyboardDidShow:)
-                       name:UIKeyboardDidShowNotification
-                     object:nil];
-        [center addObserver:self
-                   selector:@selector(handleKeyboardWillChangeFrame:)
-                       name:UIKeyboardWillChangeFrameNotification
-                     object:nil];
-        [center addObserver:self
-                   selector:@selector(handleKeyboardDidChangeFrame:)
-                       name:UIKeyboardDidChangeFrameNotification
-                     object:nil];
-        [center addObserver:self
-                   selector:@selector(handleKeyboardWillHide:)
-                       name:UIKeyboardWillHideNotification
-                     object:nil];
-        [center addObserver:self
-                   selector:@selector(handleKeyboardDidHide:)
-                       name:UIKeyboardDidHideNotification
-                     object:nil];
-    });
-}
-
-+ (void)runOnMainThread:(dispatch_block_t)block
-{
-    if ([NSThread isMainThread]) {
-        block();
-    } else {
-        dispatch_async(dispatch_get_main_queue(), block);
-    }
-}
-
-+ (BOOL)keyboardFrameIsVisibleFromNotification:(NSNotification *)notification
-{
-    NSValue *value = notification.userInfo[UIKeyboardFrameEndUserInfoKey];
-    if (!value) {
-        return YES;
-    }
-    CGRect frame = [value CGRectValue];
-    if (frame.size.height < 50.0 || frame.size.width < 50.0) {
-        return NO;
-    }
-    CGRect screenBounds = UIScreen.mainScreen.bounds;
-    return CGRectIntersectsRect(frame, screenBounds);
-}
-
-+ (void)scheduleAttachRetries
-{
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [self attachIfPossible];
-    });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [self attachIfPossible];
-    });
-}
-
-+ (void)handleKeyboardWillShow:(NSNotification *)notification
-{
-    BOOL visible = [self keyboardFrameIsVisibleFromNotification:notification];
-    [self runOnMainThread:^{
-        if (visible) {
-            [self attachIfPossible];
-        }
-    }];
-    if (visible) {
-        [self scheduleAttachRetries];
-    }
-}
-
-+ (void)handleKeyboardDidShow:(NSNotification *)notification
-{
-    BOOL visible = [self keyboardFrameIsVisibleFromNotification:notification];
-    [self runOnMainThread:^{
-        if (visible) {
-            [self attachIfPossible];
-        }
-    }];
-}
-
-+ (void)handleKeyboardWillChangeFrame:(NSNotification *)notification
-{
-    BOOL visible = [self keyboardFrameIsVisibleFromNotification:notification];
-    [self runOnMainThread:^{
-        if (visible) {
-            [self attachIfPossible];
-        } else {
-            [[self sharedToolbar] detachFromKeyboardWindow];
-        }
-    }];
-    if (visible) {
-        [self scheduleAttachRetries];
-    }
-}
-
-+ (void)handleKeyboardDidChangeFrame:(NSNotification *)notification
-{
-    BOOL visible = [self keyboardFrameIsVisibleFromNotification:notification];
-    [self runOnMainThread:^{
-        if (visible) {
-            [self attachIfPossible];
-        }
-    }];
-}
-
-+ (void)handleKeyboardWillHide:(NSNotification *)notification
-{
-    [self runOnMainThread:^{
-        [[self sharedToolbar] detachFromKeyboardWindow];
-    }];
-}
-
-+ (void)handleKeyboardDidHide:(NSNotification *)notification
-{
-    [self runOnMainThread:^{
-        [[self sharedToolbar] detachFromKeyboardWindow];
-    }];
-}
-
-+ (void)attachIfPossible
-{
-    KBPreferences *prefs = [KBPreferences sharedInstance];
-    if (!prefs.enabled ||
-        !(prefs.showSelectAll || prefs.showCopy || prefs.showPaste || prefs.showNewline)) {
-        [[self sharedToolbar] detachFromKeyboardWindow];
-        return;
-    }
-
-    UIWindow *window = KBFindKeyboardWindow();
-    if (!window) {
-        return;
-    }
-    [[self sharedToolbar] attachToKeyboardWindow:window];
-}
-
-#pragma mark - Finding Keyboard Window
-
-static UIView *KBFindViewOfClass(UIView *view, Class targetClass)
-{
-    if (!view || !targetClass) {
-        return nil;
-    }
-    if ([view isKindOfClass:targetClass]) {
-        return view;
-    }
-    for (UIView *subview in view.subviews) {
-        UIView *found = KBFindViewOfClass(subview, targetClass);
-        if (found) {
-            return found;
-        }
-    }
-    return nil;
-}
-
-static UIWindow *KBFindKeyboardWindow(void)
-{
-    UIApplication *app = [UIApplication sharedApplication];
-    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
-
-    for (UIScene *scene in app.connectedScenes) {
-        if (![scene isKindOfClass:[UIWindowScene class]]) {
-            continue;
-        }
-        UIWindowScene *windowScene = (UIWindowScene *)scene;
-        for (UIWindow *window in windowScene.windows) {
-            if (![windows containsObject:window]) {
-                [windows addObject:window];
-            }
-        }
-    }
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    for (UIWindow *window in app.windows) {
-        if (![windows containsObject:window]) {
-            [windows addObject:window];
-        }
-    }
-#pragma clang diagnostic pop
-
-    Class keyboardClass = NSClassFromString(@"UIKeyboard");
-    Class dockClass = NSClassFromString(@"UIKeyboardDockView");
-    UIWindow *candidate = nil;
-
-    for (UIWindow *window in windows) {
-        if (KBFindViewOfClass(window, keyboardClass) || KBFindViewOfClass(window, dockClass)) {
-            return window;
-        }
-
-        NSString *className = NSStringFromClass(window.class);
-        if ([className rangeOfString:@"Keyboard" options:NSCaseInsensitiveSearch].location != NSNotFound ||
-            [className rangeOfString:@"TextEffects"].location != NSNotFound) {
-            candidate = window;
-        }
-    }
-
-    if (candidate) {
-        return candidate;
-    }
-
-    // Fallback: ask UIKeyboardImpl for its keyboard view directly.
-    Class implClass = NSClassFromString(@"UIKeyboardImpl");
-    if (implClass) {
-        id impl = nil;
-        SEL sharedSelector = sel_registerName("sharedInstance");
-        if ([implClass respondsToSelector:sharedSelector]) {
-            impl = ((id (*)(id, SEL))objc_msgSend)(implClass, sharedSelector);
-        }
-        if (impl) {
-            UIView *keyboardView = nil;
-            @try {
-                id value = [impl valueForKey:@"keyboard"];
-                if ([value isKindOfClass:[UIView class]]) {
-                    keyboardView = value;
-                }
-            } @catch (__unused NSException *exception) {
-            }
-
-            if (!keyboardView) {
-                unsigned int ivarCount = 0;
-                Ivar *ivars = class_copyIvarList(implClass, &ivarCount);
-                for (unsigned int i = 0; i < ivarCount; i++) {
-                    const char *type = ivar_getTypeEncoding(ivars[i]);
-                    if (type && strstr(type, "UIKeyboard")) {
-                        id value = object_getIvar(impl, ivars[i]);
-                        if ([value isKindOfClass:[UIView class]]) {
-                            keyboardView = value;
-                            break;
-                        }
-                    }
-                }
-                if (ivars) {
-                    free(ivars);
-                }
-            }
-
-            if (keyboardView.window) {
-                return keyboardView.window;
-            }
-        }
-    }
-
-    return nil;
-}
-
 #pragma mark - Actions
-
-- (UIResponder *)currentResponder
-{
-    UIApplication *app = [UIApplication sharedApplication];
-    for (UIScene *scene in app.connectedScenes) {
-        if (![scene isKindOfClass:[UIWindowScene class]]) {
-            continue;
-        }
-        UIWindowScene *windowScene = (UIWindowScene *)scene;
-        for (UIWindow *window in windowScene.windows) {
-            UIView *found = [self firstTextResponderInView:window];
-            if (found) {
-                return found;
-            }
-        }
-    }
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    for (UIWindow *window in app.windows) {
-        UIView *found = [self firstTextResponderInView:window];
-        if (found) {
-            return found;
-        }
-    }
-#pragma clang diagnostic pop
-
-    return nil;
-}
-
-- (UIView *)firstTextResponderInView:(UIView *)view
-{
-    if (view.isFirstResponder) {
-        if ([view isKindOfClass:[UITextField class]] ||
-            [view isKindOfClass:[UITextView class]] ||
-            [view conformsToProtocol:@protocol(UIKeyInput)]) {
-            return view;
-        }
-    }
-    for (UIView *subview in view.subviews) {
-        UIView *found = [self firstTextResponderInView:subview];
-        if (found) {
-            return found;
-        }
-    }
-    return nil;
-}
 
 - (void)actionButtonTapped:(UIButton *)sender
 {
@@ -543,7 +399,7 @@ static UIWindow *KBFindKeyboardWindow(void)
         [generator impactOccurred];
     }
 
-    UIResponder *target = [self currentResponder];
+    UIResponder *target = KBFindCurrentInputResponder();
     if (!target) {
         return;
     }
@@ -570,7 +426,7 @@ static UIWindow *KBFindKeyboardWindow(void)
         ((void (*)(id, SEL, id))objc_msgSend)(responder, action, nil);
     } else {
         [[UIApplication sharedApplication] sendAction:action
-                                                   to:responder
+                                                   to:nil
                                                  from:self
                                              forEvent:nil];
     }
@@ -594,6 +450,298 @@ static UIWindow *KBFindKeyboardWindow(void)
     if ([responder respondsToSelector:@selector(insertText:)]) {
         ((void (*)(id, SEL, id))objc_msgSend)(responder, @selector(insertText:), @"\n");
     }
+}
+
++ (void)startMonitoring
+{
+    [[KBKeyboardOverlayManager sharedManager] beginMonitoring];
+}
+
+@end
+
+#pragma mark - Overlay Window
+
+@interface KBOverlayWindow : UIWindow
+@end
+
+@implementation KBOverlayWindow
+
+- (BOOL)canBecomeKeyWindow
+{
+    return NO;
+}
+
+@end
+
+@implementation KBKeyboardOverlayManager
+
++ (instancetype)sharedManager
+{
+    static KBKeyboardOverlayManager *manager = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        manager = [[KBKeyboardOverlayManager alloc] init];
+    });
+    return manager;
+}
+
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _toolbar = [KBKeyboardToolbar sharedToolbar];
+        _keyboardFrame = CGRectZero;
+    }
+    return self;
+}
+
+- (void)beginMonitoring
+{
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self
+               selector:@selector(handleKeyboardDidShow:)
+                   name:UIKeyboardDidShowNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(handleKeyboardWillChangeFrame:)
+                   name:UIKeyboardWillChangeFrameNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(handleKeyboardDidChangeFrame:)
+                   name:UIKeyboardDidChangeFrameNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(handleKeyboardWillHide:)
+                   name:UIKeyboardWillHideNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(handleKeyboardDidHide:)
+                   name:UIKeyboardDidHideNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(preferencesDidChange:)
+                   name:KBPreferencesChangedNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(applicationDidEnterBackground:)
+                   name:UIApplicationDidEnterBackgroundNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(applicationDidBecomeActive:)
+                   name:UIApplicationDidBecomeActiveNotification
+                 object:nil];
+}
+
+- (void)runOnMainThread:(dispatch_block_t)block
+{
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), block);
+    }
+}
+
+- (CGFloat)desiredWindowLevel
+{
+    CGFloat level = UIWindowLevelAlert + 1.0;
+    UIWindow *keyboardWindow = KBFindKeyboardWindow();
+    if (keyboardWindow) {
+        level = MAX(level, keyboardWindow.windowLevel + 1.0);
+    }
+    return level;
+}
+
+- (void)createOverlayWindowWithScene:(UIWindowScene *)scene
+{
+    if (self.overlayWindow) {
+        self.overlayWindow.hidden = YES;
+        self.overlayWindow = nil;
+    }
+
+    KBOverlayWindow *window = nil;
+    if (scene) {
+        window = [[KBOverlayWindow alloc] initWithWindowScene:scene];
+    } else {
+        window = [[KBOverlayWindow alloc] initWithFrame:CGRectZero];
+    }
+
+    window.backgroundColor = [UIColor clearColor];
+    window.opaque = NO;
+    window.hidden = YES;
+    window.windowLevel = [self desiredWindowLevel];
+
+    UIViewController *controller = [[UIViewController alloc] init];
+    controller.view.backgroundColor = [UIColor clearColor];
+    window.rootViewController = controller;
+
+    [self.toolbar removeFromSuperview];
+    [controller.view addSubview:self.toolbar];
+    self.overlayWindow = window;
+}
+
+- (void)hideOverlay
+{
+    if (self.overlayWindow) {
+        self.overlayWindow.hidden = YES;
+    }
+}
+
+- (void)showOrUpdateWithKeyboardFrame:(CGRect)keyboardFrame
+{
+    KBPreferences *prefs = [KBPreferences sharedInstance];
+    if (!prefs.enabled ||
+        !(prefs.showSelectAll || prefs.showCopy || prefs.showPaste || prefs.showNewline)) {
+        [self hideOverlay];
+        return;
+    }
+
+    if (!KBFindCurrentInputResponder()) {
+        [self hideOverlay];
+        return;
+    }
+
+    [self.toolbar applyPreferences];
+    CGSize size = [self.toolbar preferredSize];
+    if (size.width <= 0.0 || size.height <= 0.0) {
+        [self hideOverlay];
+        return;
+    }
+
+    UIWindowScene *scene = KBFindActiveWindowScene();
+    if (!self.overlayWindow || (scene && self.overlayWindow.windowScene != scene)) {
+        [self createOverlayWindowWithScene:scene];
+    }
+    if (!self.overlayWindow) {
+        return;
+    }
+
+    self.overlayWindow.windowLevel = [self desiredWindowLevel];
+
+    CGFloat x = CGRectGetMidX(keyboardFrame) - size.width / 2.0;
+    CGFloat y = CGRectGetMaxY(keyboardFrame) - self.toolbar.bottomOffset - size.height;
+    CGRect frame = CGRectIntegral(CGRectMake(x, y, size.width, size.height));
+
+    self.overlayWindow.frame = frame;
+    self.overlayWindow.rootViewController.view.frame = CGRectMake(0, 0, size.width, size.height);
+    self.toolbar.frame = self.overlayWindow.rootViewController.view.bounds;
+    self.overlayWindow.hidden = NO;
+}
+
+- (BOOL)frameIsUsable:(CGRect)frame
+{
+    return frame.size.width >= 60.0 && frame.size.height >= 60.0;
+}
+
+- (void)handleKeyboardDidShow:(NSNotification *)notification
+{
+    NSValue *value = notification.userInfo[UIKeyboardFrameEndUserInfoKey];
+    if (!value) {
+        return;
+    }
+    CGRect frame = [value CGRectValue];
+    [self runOnMainThread:^{
+        if (![self frameIsUsable:frame]) {
+            return;
+        }
+        self.keyboardVisible = YES;
+        self.keyboardFrame = frame;
+        [self showOrUpdateWithKeyboardFrame:frame];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (self.keyboardVisible) {
+                [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
+            }
+        });
+    }];
+}
+
+- (void)handleKeyboardWillChangeFrame:(NSNotification *)notification
+{
+    if (!self.keyboardVisible) {
+        return;
+    }
+    NSValue *value = notification.userInfo[UIKeyboardFrameEndUserInfoKey];
+    if (!value) {
+        return;
+    }
+    CGRect frame = [value CGRectValue];
+    [self runOnMainThread:^{
+        if (!self.keyboardVisible) {
+            return;
+        }
+        if (![self frameIsUsable:frame]) {
+            [self hideOverlay];
+            return;
+        }
+        self.keyboardFrame = frame;
+        [self showOrUpdateWithKeyboardFrame:frame];
+    }];
+}
+
+- (void)handleKeyboardDidChangeFrame:(NSNotification *)notification
+{
+    if (!self.keyboardVisible) {
+        return;
+    }
+    NSValue *value = notification.userInfo[UIKeyboardFrameEndUserInfoKey];
+    if (!value) {
+        return;
+    }
+    CGRect frame = [value CGRectValue];
+    [self runOnMainThread:^{
+        if (!self.keyboardVisible) {
+            return;
+        }
+        if (![self frameIsUsable:frame]) {
+            [self hideOverlay];
+            return;
+        }
+        self.keyboardFrame = frame;
+        [self showOrUpdateWithKeyboardFrame:frame];
+    }];
+}
+
+- (void)handleKeyboardWillHide:(NSNotification *)notification
+{
+    [self runOnMainThread:^{
+        self.keyboardVisible = NO;
+        [self hideOverlay];
+    }];
+}
+
+- (void)handleKeyboardDidHide:(NSNotification *)notification
+{
+    [self runOnMainThread:^{
+        self.keyboardVisible = NO;
+        [self hideOverlay];
+    }];
+}
+
+- (void)preferencesDidChange:(NSNotification *)notification
+{
+    [self runOnMainThread:^{
+        [self.toolbar reloadPreferences];
+        if (self.keyboardVisible) {
+            [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
+        }
+    }];
+}
+
+- (void)applicationDidEnterBackground:(NSNotification *)notification
+{
+    [self runOnMainThread:^{
+        self.keyboardVisible = NO;
+        [self hideOverlay];
+    }];
+}
+
+- (void)applicationDidBecomeActive:(NSNotification *)notification
+{
+    [self runOnMainThread:^{
+        [self.toolbar reloadPreferences];
+        if (self.keyboardVisible) {
+            [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
+        }
+    }];
 }
 
 @end

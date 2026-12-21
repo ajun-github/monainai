@@ -1,6 +1,6 @@
 Package: com.ajun.keyboardtools
 Name: 键盘工具栏
-Version: 1.1.0
+Version: 1.2.0
 Architecture: iphoneos-arm64e
 Description: 键盘弹出时在键盘底部中央显示 全选、复制、粘贴、换行 快捷按钮，可在设置中调整。
 Maintainer: 妹妹白勺仍子

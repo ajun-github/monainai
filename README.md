@@ -10,7 +10,7 @@
 
 ## 源里有什么
 
-### 键盘工具栏 1.1.0 — 键盘底部快捷按钮
+### 键盘工具栏 1.2.0 — 键盘底部快捷按钮
 
 `com.ajun.keyboardtools` · iOS 15+ · RootHide（Dopamine roothide）· arm64 + arm64e
 
