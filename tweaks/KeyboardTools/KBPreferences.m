@@ -59,6 +59,7 @@ static void KBPreferencesDarwinCallback(CFNotificationCenterRef center,
     self.toolbarHeight = 32.0;
     self.fontSize = 15.0;
     self.bottomOffset = 28.0;
+    self.debugOverlay = NO;
 }
 
 - (id)objectForKey:(NSString *)key
@@ -125,6 +126,8 @@ static void KBPreferencesDarwinCallback(CFNotificationCenterRef center,
         offset = 28;
     }
     self.bottomOffset = (CGFloat)offset;
+
+    self.debugOverlay = [self boolForKey:@"debugOverlay" defaultValue:NO];
 }
 
 @end

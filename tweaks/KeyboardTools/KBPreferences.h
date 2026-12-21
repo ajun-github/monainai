@@ -23,5 +23,6 @@
 @property (nonatomic, assign) CGFloat toolbarHeight;
 @property (nonatomic, assign) CGFloat fontSize;
 @property (nonatomic, assign) CGFloat bottomOffset;
+@property (nonatomic, assign) BOOL debugOverlay;
 
 @end
