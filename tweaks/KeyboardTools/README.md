@@ -22,7 +22,7 @@
 export THEOS=~/theos-roothide
 cd tweaks/KeyboardTools
 gmake package FINALPACKAGE=1
-# 产物：packages/com.ajun.keyboardtools_1.2.1_iphoneos-arm64e.deb
+# 产物：packages/com.ajun.keyboardtools_1.2.2_iphoneos-arm64e.deb
 ```
 
 把产物复制到仓库根目录的 `debs/`，然后运行 `python3 build_repo.py` 更新索引。

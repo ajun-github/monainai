@@ -141,6 +141,16 @@ static UIWindowScene *KBFindActiveWindowScene(void)
             fallback = (UIWindowScene *)scene;
         }
     }
+    if (!fallback) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        for (UIWindow *window in app.windows) {
+            if (window.windowScene) {
+                return window.windowScene;
+            }
+        }
+#pragma clang diagnostic pop
+    }
     return fallback;
 }
 
@@ -190,16 +200,17 @@ static UIWindow *KBFindKeyboardWindow(void)
     Class dockClass = NSClassFromString(@"UIKeyboardDockView");
     UIWindow *candidate = nil;
 
+    // The keyboard lives in windows with a very high window level (above
+    // UIWindowLevelAlert), so do not skip high-level windows here. Pick the
+    // highest-level matching window so the overlay can be placed above it.
     for (UIWindow *window in windows) {
-        if (window.windowLevel > UIWindowLevelAlert) {
-            continue;
+        BOOL matches = (KBFindViewOfClass(window, keyboardClass) || KBFindViewOfClass(window, dockClass));
+        if (!matches) {
+            NSString *className = NSStringFromClass(window.class);
+            matches = ([className rangeOfString:@"Keyboard" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                       [className rangeOfString:@"TextEffects"].location != NSNotFound);
         }
-        if (KBFindViewOfClass(window, keyboardClass) || KBFindViewOfClass(window, dockClass)) {
-            return window;
-        }
-        NSString *className = NSStringFromClass(window.class);
-        if ([className rangeOfString:@"Keyboard" options:NSCaseInsensitiveSearch].location != NSNotFound ||
-            [className rangeOfString:@"TextEffects"].location != NSNotFound) {
+        if (matches && (!candidate || window.windowLevel > candidate.windowLevel)) {
             candidate = window;
         }
     }
@@ -555,7 +566,10 @@ static UIWindow *KBFindKeyboardWindow(void)
 
 - (CGFloat)desiredWindowLevel
 {
-    CGFloat level = UIWindowLevelAlert + 1.0;
+    // The system keyboard window sits far above UIWindowLevelAlert (around
+    // 10000000 on iOS 16). If we only used Alert + 1 the overlay would be
+    // rendered behind the keyboard and look like nothing appeared.
+    CGFloat level = MAX(UIWindowLevelAlert + 1.0, 10000001.0);
     UIWindow *keyboardWindow = KBFindKeyboardWindow();
     if (keyboardWindow) {
         level = MAX(level, keyboardWindow.windowLevel + 1.0);
@@ -614,10 +628,9 @@ static UIWindow *KBFindKeyboardWindow(void)
         return;
     }
 
-    if (!KBFindCurrentInputResponder()) {
-        [self hideOverlay];
-        return;
-    }
+    // Do not require finding the text responder just to show the toolbar;
+    // some apps host the responder in a way that is hard to discover, and the
+    // responder is resolved again when a button is tapped.
 
     // Create the toolbar lazily, only on the main thread after the keyboard is
     // actually on screen (never from the dylib constructor).
@@ -672,6 +685,12 @@ static UIWindow *KBFindKeyboardWindow(void)
         self.keyboardFrame = frame;
         [self showOrUpdateWithKeyboardFrame:frame];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (self.keyboardVisible) {
+                [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
+            }
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
             if (self.keyboardVisible) {
                 [self showOrUpdateWithKeyboardFrame:self.keyboardFrame];
