@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajun's Repo · 越狱源</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f7fb; --card: #ffffff; --text: #171a21; --muted: #667085; --accent: #2563eb; --border: #e4e8f0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1218; --card: #171b24; --text: #eef2f8; --muted: #98a2b3; --accent: #6ea8ff; --border: #262c38; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 16px 64px; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif; line-height: 1.65; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .hero { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+  .hero img { width: 64px; height: 64px; border-radius: 15px; box-shadow: 0 6px 18px rgba(0,0,0,.14); }
+  h1 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; margin: 14px 0; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  .url { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-all; }
+  .url code { flex: 1; min-width: 200px; }
+  a.btn { display: inline-block; padding: 8px 14px; border-radius: 9px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; font-size: 14px; }
+  a.btn.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .pkg { padding: 12px 0; border-top: 1px solid var(--border); }
+  .pkg:first-of-type { border-top: 0; padding-top: 0; }
+  .pkg:last-child { padding-bottom: 0; }
+  .pkg-title { font-weight: 650; }
+  .pkg-meta { color: var(--muted); font-size: 12.5px; margin: 2px 0 4px; }
+  .pkg p { margin: 0; font-size: 14px; }
+  .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <img src="CydiaIcon.png" alt="Repo Icon">
+    <div>
+      <h1>Ajun's Repo</h1>
+      <p class="sub">个人越狱插件源 · Sileo / Zebra / Cydia 通用</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>在 Sileo 中添加源</h2>
+    <div class="url">
+      <code>https://ajun-github.github.io/monainai/</code>
+      <a class="btn" href="sileo://source/https://ajun-github.github.io/monainai/">在 Sileo 打开</a>
+    </div>
+    <p class="note">也可以复制上面的地址，到 Sileo → 源 → 右上角 + 手动添加。浏览器打开根地址只是这个介绍页；Sileo 读取的是同目录下的 <a href="Packages">Packages</a> 索引。</p>
+  </div>
+
+  <div class="card">
+    <h2>源里的插件</h2>
+
+    <div class="pkg">
+      <div class="pkg-title">键盘工具栏 <span style="font-weight:400;color:var(--muted)">1.1.0</span></div>
+      <div class="pkg-meta">com.ajun.keyboardtools · iphoneos-arm64e · RootHide / Dopamine roothide</div>
+      <p>键盘弹出时在键盘底部中央（地球和麦克风之间）显示「全选 / 复制 / 粘贴 / 换行」小按钮。系统设置 → 键盘工具栏 可调按钮显示、高度、文字大小、底部边距和触感反馈，修改立即生效。</p>
+    </div>
+
+    <div class="pkg">
+      <div class="pkg-title">TimeSeconds <span style="font-weight:400;color:var(--muted)">2.1.2</span></div>
+      <div class="pkg-meta">com.ajun.timeseconds · iphoneos-arm64</div>
+      <p>让状态栏时间实时显示秒数，等宽数字 + 字距收紧，秒数跳动时不抖。装上即用，无设置面板。</p>
+    </div>
+
+    <div class="pkg">
+      <div class="pkg-title">iPhoneDuo圆形图标 <span style="font-weight:400;color:var(--muted)">0.1.21</span></div>
+      <div class="pkg-meta">ajun.ios.iphoneduoicon · iphoneos-arm64</div>
+      <p>组合式电量、Wi-Fi 与双卡蜂窝信号状态栏图标。</p>
+    </div>
+
+    <p class="note">源里保留历史版本，可在 Sileo 中切换降级。</p>
+  </div>
+
+  <div class="card">
+    <h2>链接</h2>
+    <p style="margin:0 0 10px"><a class="btn secondary" href="https://github.com/ajun-github/monainai">GitHub 仓库</a></p>
+    <p class="note" style="margin:0">索引文件：<a href="Packages">Packages</a></p>
+  </div>
+
+  <footer>Hosted on GitHub Pages · 只托管自己打包的插件</footer>
+</div>
+</body>
+</html>
